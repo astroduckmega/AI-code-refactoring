@@ -25,9 +25,8 @@ tree-sitter-languages==1.10.2
 radon==6.0.1
 lizard==1.17.10
 
-# --- Semantic model (GraphCodeBERT) + generation model (CodeT5+) ---
-torch==2.3.1
-transformers==4.42.3
+# --- Optional heavy ML models (moved to requirements-ml.txt for GPU/local runs) ---
+# Install with: pip install -r requirements-ml.txt
 
 # --- Practical LLM fallback for code generation (works without GPU/local weights) ---
 anthropic==0.34.2

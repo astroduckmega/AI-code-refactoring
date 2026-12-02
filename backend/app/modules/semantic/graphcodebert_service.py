@@ -21,8 +21,6 @@ from __future__ import annotations
 
 import logging
 
-import numpy as np
-
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -57,6 +55,7 @@ class GraphCodeBertService:
         if not self.enabled:
             raise RuntimeError("GraphCodeBERT is disabled (USE_GRAPHCODEBERT=false).")
         self._ensure_loaded()
+        import numpy as np
         import torch
 
         embeddings = []
@@ -75,6 +74,7 @@ class GraphCodeBertService:
         if not candidates:
             return []
         all_embeds = self.embed([query] + candidates)
+        import numpy as np
         query_vec, cand_vecs = all_embeds[0], all_embeds[1:]
 
         def cosine(a, b):
@@ -99,6 +99,7 @@ class GraphCodeBertService:
             return []
 
         try:
+            import numpy as np
             snippets = [f.body for f in valid_funcs]
             embeddings = self.embed(snippets)
             norms = np.linalg.norm(embeddings, axis=1, keepdims=True)

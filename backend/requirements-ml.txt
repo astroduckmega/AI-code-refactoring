@@ -1,0 +1,5 @@
+# Optional heavy ML dependencies for local CodeT5+ and GraphCodeBERT inference.
+# Not required when using hosted LLM APIs (Gemini / Claude / OpenRouter) with USE_GRAPHCODEBERT=false.
+torch==2.3.1
+transformers==4.42.3
+numpy>=1.26.0

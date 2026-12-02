@@ -1,7 +1,9 @@
 import axios from "axios";
 
+const API_ORIGIN = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+
 const api = axios.create({
-  baseURL: "/api/v1",
+  baseURL: `${API_ORIGIN}/api/v1`,
 });
 
 // Attach the JWT (if present) to every outgoing request.
@@ -71,7 +73,7 @@ export const compareMetrics = (fileId) => api.get(`/metrics/compare/${fileId}`);
 // ---- Reports ----
 export const downloadReportUrl = (fileId) => {
   const token = localStorage.getItem("access_token");
-  return `/api/v1/reports/${fileId}/pdf${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+  return `${API_ORIGIN}/api/v1/reports/${fileId}/pdf${token ? `?token=${encodeURIComponent(token)}` : ""}`;
 };
 
 export const downloadPdfReport = async (fileId, filename = "report.pdf") => {
