@@ -57,6 +57,7 @@ class SmellDetector:
         smells += self._too_many_parameters(parse_result)
         smells += self._high_complexity(parse_result, complexity_by_function)
         smells += self._cognitive_complexity(parse_result)
+        smells += self._nested_loops(parse_result)
         smells += self._redundant_conditionals(parse_result)
         smells += self._duplicate_code(parse_result)
         smells += self._poor_naming(parse_result)
@@ -314,6 +315,40 @@ class SmellDetector:
                     "remove_dead_code",
                 ))
         return out[:10]  # cap noise for large files
+
+    def _nested_loops(self, pr: ParseResult) -> list[Smell]:
+        """Flag functions containing nested loops (potential O(n^2) complexity)."""
+        out: list[Smell] = []
+        if pr.language == "python":
+            for fn in pr.functions:
+                if not fn.body:
+                    continue
+                try:
+                    tree = ast.parse(fn.body)
+                except SyntaxError:
+                    continue
+                has_nested = False
+                for node in ast.walk(tree):
+                    if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+                        for child in ast.iter_child_nodes(node):
+                            if any(
+                                isinstance(desc, (ast.For, ast.AsyncFor, ast.While))
+                                for desc in ast.walk(child)
+                            ):
+                                has_nested = True
+                                break
+                    if has_nested:
+                        break
+                if has_nested:
+                    out.append(Smell(
+                        "nested_loops",
+                        "medium",
+                        fn.name,
+                        f"Method '{fn.name}' contains nested loops (potential O(n^2) complexity) — "
+                        "consider optimizing with a set/dict lookup or flattening.",
+                        "optimize_nested_loops",
+                    ))
+        return out
 
     def _coupling_and_cohesion(self, pr: ParseResult) -> list[Smell]:
         """Calculates Lack of Cohesion in Methods (LCOM4) per class using field-method graph components."""

@@ -30,6 +30,7 @@ _OP_PRIORITY = {
     "extract_method": 4,
     "add_error_handling": 4,
     "simplify_conditional": 5,
+    "optimize_nested_loops": 5,
     "introduce_parameter_object": 6,
     "remove_dead_code": 7,
     "rename_identifier": 8,

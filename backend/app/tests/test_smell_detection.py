@@ -155,3 +155,23 @@ print(find_duplicates(numbers))
     assert any(t.startswith("unused_temp") for t in dead_targets)
     assert not any(t.startswith("append") or t.startswith("print") for t in dead_targets)
 
+
+def test_smell_detection_nested_loops():
+    code = """
+def find_duplicates(arr):
+    duplicates = []
+    for i in range(len(arr)):
+        for j in range(i + 1, len(arr)):
+            if arr[i] == arr[j]:
+                if arr[i] not in duplicates:
+                    duplicates.append(arr[i])
+    return duplicates
+"""
+    pr = code_parser.parse(code, "python")
+    smells = smell_detector.detect(pr)
+    smell_types = [s.smell_type for s in smells]
+    assert "nested_loops" in smell_types
+    nested_smell = next(s for s in smells if s.smell_type == "nested_loops")
+    assert nested_smell.location == "find_duplicates"
+    assert nested_smell.suggested_operation == "optimize_nested_loops"
+
