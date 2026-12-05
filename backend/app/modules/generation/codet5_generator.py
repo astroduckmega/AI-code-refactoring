@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import logging
 
+import httpx
+
 from app.core.config import settings
 from app.modules.generation.base import CodeGenerator, GenerationResult
 
@@ -61,24 +63,56 @@ class CodeT5Generator(CodeGenerator):
             f"{code}"
         )
 
-    def generate(self, code: str, language: str, plan: list[dict], context: list[str] | None = None) -> GenerationResult:
-        self._ensure_loaded()
-        import torch
-
-        prompt = self._build_prompt(code, language, plan, context)
-        inputs = self._tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024).to(self._device)
-
-        with torch.no_grad():
-            output_ids = self._model.generate(
-                **inputs,
-                max_new_tokens=1024,
-                num_beams=4,
-                early_stopping=True,
+    def _generate_remote(self, prompt: str) -> str:
+        """Call remote Modal CodeT5+ endpoint over HTTP."""
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if settings.ML_SERVICE_TOKEN.strip():
+            headers["Authorization"] = f"Bearer {settings.ML_SERVICE_TOKEN.strip()}"
+        try:
+            resp = httpx.post(
+                settings.CODET5_ENDPOINT_URL.strip(),
+                json={"prompt": prompt, "max_new_tokens": 1024, "num_beams": 4},
+                headers=headers,
+                timeout=settings.ML_REQUEST_TIMEOUT_SECONDS,
             )
-        refactored = self._tokenizer.decode(output_ids[0], skip_special_tokens=True)
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"Remote CodeT5+ request failed: {exc}") from exc
+
+        if resp.status_code == 429:
+            raise RuntimeError("Remote CodeT5+ rate-limited (HTTP 429).")
+        if resp.status_code >= 400:
+            raise RuntimeError(
+                f"Remote CodeT5+ error (HTTP {resp.status_code}): {resp.text[:200]}"
+            )
+
+        data = resp.json()
+        refactored = data.get("refactored_code")
+        if not isinstance(refactored, str) or not refactored.strip():
+            raise RuntimeError("Remote CodeT5+ returned empty refactored_code.")
+        return refactored.strip()
+
+    def generate(self, code: str, language: str, plan: list[dict], context: list[str] | None = None) -> GenerationResult:
+        prompt = self._build_prompt(code, language, plan, context)
+
+        if settings.CODET5_ENDPOINT_URL.strip():
+            refactored = self._generate_remote(prompt)
+        else:
+            self._ensure_loaded()
+            import torch
+
+            inputs = self._tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024).to(self._device)
+
+            with torch.no_grad():
+                output_ids = self._model.generate(
+                    **inputs,
+                    max_new_tokens=1024,
+                    num_beams=4,
+                    early_stopping=True,
+                )
+            refactored = self._tokenizer.decode(output_ids[0], skip_special_tokens=True).strip()
 
         return GenerationResult(
-            refactored_code=refactored.strip(),
+            refactored_code=refactored,
             explanation=(
                 f"Applied {len(plan)} planned refactoring operation(s) via CodeT5+ "
                 f"({settings.CODET5_MODEL_NAME})."

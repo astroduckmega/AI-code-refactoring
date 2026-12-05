@@ -51,10 +51,11 @@ def analyze_file(
             if bodies:
                 embeds = graphcodebert_service.embed(bodies)
                 dups = graphcodebert_service.detect_semantic_duplicates(parse_result.functions)
+                dim = int(embeds.shape[1]) if hasattr(embeds, "shape") else (len(embeds[0]) if embeds else 0)
                 semantic_summary.update({
                     "model": "microsoft/graphcodebert-base",
                     "functions_embedded": [f.name for f in parse_result.functions if getattr(f, "body", "").strip()],
-                    "embedding_dimension": int(embeds.shape[1]),
+                    "embedding_dimension": dim,
                     "semantic_duplicates_detected": len(dups),
                     "note": "Dense semantic representations computed for duplicate detection and style retrieval.",
                 })

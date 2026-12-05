@@ -20,10 +20,22 @@ tree_sitter_parser.py, and the generator runs without retrieval context.
 from __future__ import annotations
 
 import logging
+import math
+
+import httpx
 
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+
+def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
+    """Compute cosine similarity between two equal-length vectors without numpy."""
+    dot = sum(a * b for a, b in zip(vec_a, vec_b))
+    norm_a = math.sqrt(sum(a * a for a in vec_a))
+    norm_b = math.sqrt(sum(b * b for b in vec_b))
+    denom = (norm_a * norm_b) or 1e-8
+    return float(dot / denom)
 
 
 class GraphCodeBertService:
@@ -50,40 +62,71 @@ class GraphCodeBertService:
         self._model.to(self._device)
         self._model.eval()
 
-    def embed(self, snippets: list[str]) -> np.ndarray:
+    def _embed_remote(self, snippets: list[str]) -> list[list[float]]:
+        """Call remote Modal GraphCodeBERT endpoint over HTTP."""
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if settings.ML_SERVICE_TOKEN.strip():
+            headers["Authorization"] = f"Bearer {settings.ML_SERVICE_TOKEN.strip()}"
+        try:
+            resp = httpx.post(
+                settings.GRAPHCODEBERT_ENDPOINT_URL.strip(),
+                json={"snippets": snippets},
+                headers=headers,
+                timeout=settings.ML_REQUEST_TIMEOUT_SECONDS,
+            )
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"Remote GraphCodeBERT request failed: {exc}") from exc
+
+        if resp.status_code == 429:
+            raise RuntimeError("Remote GraphCodeBERT rate-limited (HTTP 429).")
+        if resp.status_code >= 400:
+            raise RuntimeError(
+                f"Remote GraphCodeBERT error (HTTP {resp.status_code}): {resp.text[:200]}"
+            )
+
+        data = resp.json()
+        embeddings = data.get("embeddings")
+        if not isinstance(embeddings, list) or len(embeddings) != len(snippets):
+            raise RuntimeError("Remote GraphCodeBERT returned invalid embeddings payload.")
+        return embeddings
+
+    def embed(self, snippets: list[str]) -> list[list[float]]:
         """Mean-pooled last-hidden-state embedding per snippet."""
         if not self.enabled:
             raise RuntimeError("GraphCodeBERT is disabled (USE_GRAPHCODEBERT=false).")
+        if not snippets:
+            return []
+        if settings.GRAPHCODEBERT_ENDPOINT_URL.strip():
+            return self._embed_remote(snippets)
+
         self._ensure_loaded()
-        import numpy as np
         import torch
 
-        embeddings = []
+        embeddings: list[list[float]] = []
         with torch.no_grad():
             for snippet in snippets:
                 inputs = self._tokenizer(
                     snippet, return_tensors="pt", truncation=True, max_length=512
                 ).to(self._device)
                 out = self._model(**inputs)
-                pooled = out.last_hidden_state.mean(dim=1).squeeze(0).cpu().numpy()
+                pooled = out.last_hidden_state.mean(dim=1).squeeze(0).cpu().tolist()
                 embeddings.append(pooled)
-        return np.vstack(embeddings)
+        return embeddings
 
     def most_similar(self, query: str, candidates: list[str], top_k: int = 3) -> list[tuple[str, float]]:
         """Returns [(candidate, cosine_similarity), ...] sorted descending."""
         if not candidates:
             return []
         all_embeds = self.embed([query] + candidates)
-        import numpy as np
         query_vec, cand_vecs = all_embeds[0], all_embeds[1:]
 
-        def cosine(a, b):
-            denom = (np.linalg.norm(a) * np.linalg.norm(b)) or 1e-8
-            return float(np.dot(a, b) / denom)
-
         scored = sorted(
-            ((candidates[i], cosine(query_vec, cand_vecs[i])) for i in range(len(candidates))),
-            key=lambda x: x[1], reverse=True,
+            (
+                (candidates[i], _cosine_similarity(query_vec, cand_vecs[i]))
+                for i in range(len(candidates))
+            ),
+            key=lambda x: x[1],
+            reverse=True,
         )
         return scored[:top_k]
 
@@ -99,18 +142,13 @@ class GraphCodeBertService:
             return []
 
         try:
-            import numpy as np
             snippets = [f.body for f in valid_funcs]
             embeddings = self.embed(snippets)
-            norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
-            norms[norms == 0] = 1e-8
-            normalized = embeddings / norms
-            sim_matrix = np.dot(normalized, normalized.T)
 
             duplicates = []
             for i in range(len(valid_funcs)):
                 for j in range(i + 1, len(valid_funcs)):
-                    sim = float(sim_matrix[i, j])
+                    sim = _cosine_similarity(embeddings[i], embeddings[j])
                     if sim >= threshold:
                         duplicates.append({
                             "fn1": valid_funcs[i].name,

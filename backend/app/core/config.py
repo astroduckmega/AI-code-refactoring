@@ -57,6 +57,12 @@ class Settings(BaseSettings):
     USE_GRAPHCODEBERT: bool = False
     GRAPHCODEBERT_MODEL_NAME: str = "microsoft/graphcodebert-base"
 
+    # --- Remote ML Service (Modal) ---
+    GRAPHCODEBERT_ENDPOINT_URL: str = ""
+    CODET5_ENDPOINT_URL: str = ""
+    ML_SERVICE_TOKEN: str = ""
+    ML_REQUEST_TIMEOUT_SECONDS: float = 90.0
+
     # --- Uploads ---
     UPLOAD_DIR: str = "./static/uploads"
     MAX_UPLOAD_SIZE_MB: int = 5

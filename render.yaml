@@ -30,6 +30,12 @@ services:
         value: "false"
       - key: GEMINI_API_KEY
         sync: false
+      - key: GRAPHCODEBERT_ENDPOINT_URL
+        sync: false
+      - key: CODET5_ENDPOINT_URL
+        sync: false
+      - key: ML_SERVICE_TOKEN
+        sync: false
       - key: CORS_ORIGINS
         sync: false
       - key: FRONTEND_URL
