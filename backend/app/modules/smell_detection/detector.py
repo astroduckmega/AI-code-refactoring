@@ -284,6 +284,28 @@ class SmellDetector:
 
     def _dead_code(self, pr: ParseResult) -> list[Smell]:
         out = []
+        if pr.language == "python" and pr.source_code:
+            try:
+                tree = ast.parse(pr.source_code)
+                stored: dict[str, int] = {}
+                loaded: set[str] = set()
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Name):
+                        if isinstance(node.ctx, ast.Store):
+                            stored.setdefault(node.id, getattr(node, "lineno", 1))
+                        elif isinstance(node.ctx, ast.Load):
+                            loaded.add(node.id)
+                for var, line in stored.items():
+                    if var not in loaded and not var.startswith("_") and len(var) > 2:
+                        out.append(Smell(
+                            "dead_code", "low", f"{var} (line {line})",
+                            f"Variable '{var}' is assigned but never referenced again.",
+                            "remove_dead_code",
+                        ))
+                return out[:10]
+            except SyntaxError:
+                pass
+
         for var, lines in pr.dfg.items():
             if len(lines) == 1 and not var.startswith("_") and len(var) > 2:
                 out.append(Smell(

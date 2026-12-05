@@ -133,3 +133,25 @@ def compute_sum_b(items):
     dup_smell = next(s for s in smells if s.smell_type == "duplicate_code")
     assert dup_smell.suggested_operation == "extract_shared_method"
 
+
+def test_dead_code_ignores_calls_and_attributes():
+    code = """
+def find_duplicates(arr):
+    duplicates = []
+    unused_temp = 999
+    for i in range(len(arr)):
+        for j in range(i + 1, len(arr)):
+            if arr[i] == arr[j]:
+                if arr[i] not in duplicates:
+                    duplicates.append(arr[i])
+    return duplicates
+
+numbers = [1, 2, 3, 2]
+print(find_duplicates(numbers))
+"""
+    pr = code_parser.parse(code, "python")
+    smells = smell_detector.detect(pr)
+    dead_targets = [s.location for s in smells if s.smell_type == "dead_code"]
+    assert any(t.startswith("unused_temp") for t in dead_targets)
+    assert not any(t.startswith("append") or t.startswith("print") for t in dead_targets)
+
