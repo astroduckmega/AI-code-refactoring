@@ -175,3 +175,22 @@ def find_duplicates(arr):
     assert nested_smell.location == "find_duplicates"
     assert nested_smell.suggested_operation == "optimize_nested_loops"
 
+
+def test_java_dead_code_ignores_class_method_and_params():
+    code = """public class Main {
+    public static void main(String[] args) {
+        int age = 22;
+        int unusedScore = 100;
+        if (age >= 18) {
+            System.out.println("Eligible");
+        }
+    }
+}"""
+    pr = code_parser.parse(code, "java")
+    smells = smell_detector.detect(pr)
+    dead_targets = [s.location for s in smells if s.smell_type == "dead_code"]
+    assert any(t.startswith("unusedScore") for t in dead_targets)
+    assert not any(
+        t.startswith(prefix) for t in dead_targets for prefix in ("Main", "main", "args")
+    )
+

@@ -307,13 +307,30 @@ class SmellDetector:
             except SyntaxError:
                 pass
 
+        excluded = (
+            {c.name for c in pr.classes}
+            | {f.name for f in pr.functions}
+            | {p for f in pr.functions for p in getattr(f, "params", [])}
+        )
+        source_lines = (pr.source_code or "").splitlines()
+
         for var, lines in pr.dfg.items():
-            if len(lines) == 1 and not var.startswith("_") and len(var) > 2:
-                out.append(Smell(
-                    "dead_code", "low", f"{var} (line {lines[0]})",
-                    f"Variable '{var}' is assigned but never referenced again.",
-                    "remove_dead_code",
-                ))
+            if len(lines) != 1 or var.startswith("_") or len(var) <= 2 or var in excluded:
+                continue
+            line_no = lines[0]
+            if pr.language == "java" and 1 <= line_no <= len(source_lines):
+                line_text = source_lines[line_no - 1]
+                # Only flag actual Java local variable declarations, not calls/types/fields
+                if not re.search(
+                    rf"\b(?:int|long|double|float|boolean|char|byte|short|String|var)\s+{re.escape(var)}\b(?!\s*\()",
+                    line_text,
+                ):
+                    continue
+            out.append(Smell(
+                "dead_code", "low", f"{var} (line {line_no})",
+                f"Variable '{var}' is assigned but never referenced again.",
+                "remove_dead_code",
+            ))
         return out[:10]  # cap noise for large files
 
     def _nested_loops(self, pr: ParseResult) -> list[Smell]:
