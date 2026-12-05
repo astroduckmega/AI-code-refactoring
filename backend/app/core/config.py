@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     GRAPHCODEBERT_ENDPOINT_URL: str = ""
     CODET5_ENDPOINT_URL: str = ""
     ML_SERVICE_TOKEN: str = ""
-    ML_REQUEST_TIMEOUT_SECONDS: float = 90.0
+    ML_REQUEST_TIMEOUT_SECONDS: float = 180.0
 
     # --- Uploads ---
     UPLOAD_DIR: str = "./static/uploads"

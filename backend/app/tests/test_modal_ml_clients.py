@@ -89,6 +89,7 @@ def test_graphcodebert_network_error_falls_back_cleanly(monkeypatch, caplog):
 def test_codet5_remote_generate_and_rate_limit(monkeypatch):
     monkeypatch.setattr(settings, "CODET5_ENDPOINT_URL", "https://example.modal.run/generate")
     monkeypatch.setattr(settings, "ML_SERVICE_TOKEN", "")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
 
     gen = CodeT5Generator()
     plan = [{"op_type": "extract_method", "target": "foo", "reason": "too long"}]
@@ -104,3 +105,30 @@ def test_codet5_remote_generate_and_rate_limit(monkeypatch):
         mock_post.return_value = _mock_response(429, text="rate limit")
         with pytest.raises(RuntimeError, match="429"):
             gen.generate("def foo(): return 40 + 2", "python", plan)
+
+
+def test_codet5_falls_back_to_gemini_on_timeout(monkeypatch):
+    monkeypatch.setattr(settings, "CODET5_ENDPOINT_URL", "https://example.modal.run/generate")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini-key")
+
+    gen = CodeT5Generator()
+    plan = [{"op_type": "extract_method", "target": "foo", "reason": "too long"}]
+
+    fake_gemini_result = SimpleNamespace(
+        refactored_code="def foo():\n    return 42",
+        explanation="Refactored via Gemini.",
+        backend="gemini",
+    )
+
+    with patch(
+        "app.modules.generation.codet5_generator.httpx.post",
+        side_effect=httpx.ReadTimeout("timed out"),
+    ):
+        with patch(
+            "app.modules.generation.gemini_generator.GeminiGenerator.generate",
+            return_value=fake_gemini_result,
+        ):
+            res = gen.generate("def foo(): return 40 + 2", "python", plan)
+
+    assert res.backend == "gemini"
+    assert "Fallback from CodeT5+" in res.explanation

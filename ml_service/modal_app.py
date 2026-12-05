@@ -68,7 +68,7 @@ def _verify_bearer_token(authorization: str | None) -> None:
         raise HTTPException(status_code=403, detail="Invalid Bearer token")
 
 
-@app.cls(cpu=2, memory=4096, scaledown_window=60)
+@app.cls(cpu=4, memory=4096, scaledown_window=60)
 class RefactroMLService:
     @modal.enter()
     def load_models(self) -> None:
@@ -117,8 +117,8 @@ class RefactroMLService:
         import torch
 
         prompt = payload.get("prompt", "")
-        max_new_tokens = int(payload.get("max_new_tokens", 1024))
-        num_beams = int(payload.get("num_beams", 4))
+        max_new_tokens = int(payload.get("max_new_tokens", 512))
+        num_beams = int(payload.get("num_beams", 1))
 
         inputs = self.ct5_tokenizer(
             prompt, return_tensors="pt", truncation=True, max_length=1024
@@ -129,7 +129,7 @@ class RefactroMLService:
                 **inputs,
                 max_new_tokens=max_new_tokens,
                 num_beams=num_beams,
-                early_stopping=True,
+                early_stopping=num_beams > 1,
             )
 
         refactored = self.ct5_tokenizer.decode(output_ids[0], skip_special_tokens=True)

@@ -71,7 +71,7 @@ class CodeT5Generator(CodeGenerator):
         try:
             resp = httpx.post(
                 settings.CODET5_ENDPOINT_URL.strip(),
-                json={"prompt": prompt, "max_new_tokens": 1024, "num_beams": 4},
+                json={"prompt": prompt, "max_new_tokens": 512, "num_beams": 1},
                 headers=headers,
                 timeout=settings.ML_REQUEST_TIMEOUT_SECONDS,
             )
@@ -95,7 +95,21 @@ class CodeT5Generator(CodeGenerator):
         prompt = self._build_prompt(code, language, plan, context)
 
         if settings.CODET5_ENDPOINT_URL.strip():
-            refactored = self._generate_remote(prompt)
+            try:
+                refactored = self._generate_remote(prompt)
+            except RuntimeError as exc:
+                if settings.GEMINI_API_KEY.strip():
+                    logger.warning(
+                        "Remote CodeT5+ failed (%s); falling back to Gemini.", exc
+                    )
+                    from app.modules.generation.gemini_generator import GeminiGenerator
+
+                    fallback = GeminiGenerator().generate(code, language, plan, context)
+                    fallback.explanation = (
+                        f"{fallback.explanation} (Fallback from CodeT5+ after: {exc})"
+                    )
+                    return fallback
+                raise
         else:
             self._ensure_loaded()
             import torch
